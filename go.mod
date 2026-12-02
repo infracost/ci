@@ -5,7 +5,7 @@ go 1.26.10
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/infracost/cli v0.0.14-0.20261124122517-6771a36b9c34
-	github.com/infracost/config v0.20.0
+	github.com/infracost/config v0.22.0
 	github.com/infracost/go-proto v1.57.1
 	github.com/infracost/proto v1.184.0
 	github.com/infracost/vcs v0.13.0
