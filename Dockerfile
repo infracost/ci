@@ -7,11 +7,10 @@
 
 # Plugins live in a stage of their own so the ~450 MB layer is cacheable the
 # day plugin versions are pinned. Until then latest is re-resolved every build.
-FROM debian:trixie-slim AS plugins
+FROM cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709 AS base
+RUN apk add --no-cache ca-certificates-bundle
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+FROM base AS plugins
 
 ENV INFRACOST_CLI_PLUGIN_CACHE_DIRECTORY=/opt/infracost/plugins
 
@@ -25,14 +24,12 @@ RUN infracost-ci plugins install && \
     chmod -R a+rX /opt/infracost/plugins && \
     infracost-ci plugins list
 
-FROM debian:trixie-slim
+FROM base
 
 # git only: the v2 parsers read HCL rather than driving terraform. The binary
 # reads a checkout it never clones. go-getter's hg:: sources are not
 # covered.
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates git && \
-    rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache bash git
 
 # Errors from git are swallowed by internal/git, so a refused workspace would
 # silently empty every commit field rather than fail. Cost: git honours
