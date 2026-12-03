@@ -146,7 +146,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.VERSION }}
           WANT: Release v${{ steps.version.outputs.VERSION }}
         run: |
-          gh workflow run release.yml --repo "$REPOSITORY" --ref main -f version="$VERSION"
+          SHA=$(gh api "repos/${REPOSITORY}/commits/main" --jq .sha)
+          gh workflow run release.yml --repo "$REPOSITORY" --ref main -f version="$VERSION" -f sha="$SHA"
 
           # A dispatch that starts nothing is silent, and the next run would see
           # the same drift. release.yml names the version in its run title, so

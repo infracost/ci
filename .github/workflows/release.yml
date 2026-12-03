@@ -12,6 +12,10 @@ on:
         description: "Version to be released (e.g., 0.1.0)"
         type: string
         required: true
+      sha:
+        description: "Commit to release. The run fails if main has moved past it."
+        type: string
+        required: true
 
 permissions: {}
 
@@ -30,11 +34,30 @@ jobs:
     name: Version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # A dispatch can name any ref, which would release unreviewed code.
-    if: github.ref == 'refs/heads/main'
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
     steps:
+      # A dispatch can name any ref, which would release unreviewed code. Fail
+      # rather than skip, so the run shows red.
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Releases run only on main, not $REF."
+            exit 1
+          fi
+
+      - name: Check the commit
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$INPUT_SHA" != "$HEAD_SHA" ]; then
+            echo "main is at $HEAD_SHA, not the confirmed $INPUT_SHA. Release again."
+            exit 1
+          fi
+
       - id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
