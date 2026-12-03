@@ -23,12 +23,3 @@ updates:
         update-types:
           - minor
           - patch
-
-  - package-ecosystem: docker
-    directories: ["/"]
-    schedule:
-      interval: weekly
-    allow:
-      - dependency-name: "chainguard/*"
-    commit-message:
-      prefix: "chore(deps)"
