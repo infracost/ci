@@ -651,11 +651,13 @@ docker build -t infracost-ci:dev .
 
 ### Cutting a release
 
-Run the Release workflow on `main` with the version, without a leading `v`:
-
 ```bash
-gh workflow run release.yml --repo infracost/ci --ref main -f version=2.0.0
+ic release ci
 ```
+
+It shows the changes, then runs the Release workflow on `main` with the version
+and the `sha` of the commit you confirmed. The run fails if `main` has moved
+past that commit, or if it runs on any branch other than `main`.
 
 Don't push the tag or use `gh release create`. Pushing a tag doesn't start a
 release. The workflow drafts the release itself against the commit it builds,
@@ -664,7 +666,7 @@ already exists and is published makes the workflow refuse, because drafting
 over it would 404 every pinned download and hand `latest` back to the previous
 version. So does a `v2.0.0` tag on a different commit.
 
-If that happens, delete the release and the tag, then run the workflow again:
+If that happens, delete the release and the tag, then release again:
 
 ```bash
 gh release delete v2.0.0 --repo infracost/ci --yes --cleanup-tag
