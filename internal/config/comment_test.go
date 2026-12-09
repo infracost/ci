@@ -913,13 +913,13 @@ func TestBuildCommentData(t *testing.T) {
 		gone := code.CallSite{Address: "c", Filename: "old/x.py", StartLine: 1, Model: "gpt-4o", Resolved: true}
 
 		head := &DirectoryResult{Projects: []pkgscanner.ProjectResult{
-			{Name: "infra"},
-			{Name: "app", LLMCallSites: []code.CallSite{after}},
-			{Name: "worker", LLMCallSites: []code.CallSite{worker}},
+			{Name: "infra", LLMCallSitesRead: true},
+			{Name: "app", LLMCallSites: []code.CallSite{after}, LLMCallSitesRead: true},
+			{Name: "worker", LLMCallSites: []code.CallSite{worker}, LLMCallSitesRead: true},
 		}}
 		base := &DirectoryResult{Projects: []pkgscanner.ProjectResult{
-			{Name: "app", LLMCallSites: []code.CallSite{before}},
-			{Name: "removed", LLMCallSites: []code.CallSite{gone}},
+			{Name: "app", LLMCallSites: []code.CallSite{before}, LLMCallSitesRead: true},
+			{Name: "removed", LLMCallSites: []code.CallSite{gone}, LLMCallSitesRead: true},
 		}}
 
 		data := BuildCommentData(CommentDataOptions{BaseResult: base, HeadResult: head, Currency: "USD", Branch: "main"})
@@ -950,6 +950,36 @@ func TestBuildCommentData(t *testing.T) {
 		}
 		if strings.Contains(body, "old/x.py") {
 			t.Errorf("comment lists the removed call site:\n%s", body)
+		}
+	})
+
+	// A side whose call sites weren't read has none, so comparing it would
+	// make every call on the other side look added or removed. The project is
+	// left out of both sides.
+	t.Run("LLM call sites not read", func(t *testing.T) {
+		site := code.CallSite{Address: "a", Filename: "app/chat.py", StartLine: 12, Model: "gpt-4o", Resolved: true}
+		read := pkgscanner.ProjectResult{Name: "app", LLMCallSites: []code.CallSite{site}, LLMCallSitesRead: true}
+		notRead := pkgscanner.ProjectResult{Name: "app"}
+
+		for name, tc := range map[string]struct {
+			head, base []pkgscanner.ProjectResult
+		}{
+			"base not read":            {head: []pkgscanner.ProjectResult{read}, base: []pkgscanner.ProjectResult{notRead}},
+			"head not read":            {head: []pkgscanner.ProjectResult{notRead}, base: []pkgscanner.ProjectResult{read}},
+			"added project not read":   {head: []pkgscanner.ProjectResult{notRead}},
+			"removed project not read": {base: []pkgscanner.ProjectResult{notRead}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				data := BuildCommentData(CommentDataOptions{
+					BaseResult: &DirectoryResult{Projects: tc.base},
+					HeadResult: &DirectoryResult{Projects: tc.head},
+					Currency:   "USD",
+					Branch:     "main",
+				})
+				if len(data.LLMCallSites) != 0 || len(data.PreviousLLMCallSites) != 0 {
+					t.Errorf("LLMCallSites = %+v, PreviousLLMCallSites = %+v, want neither", data.LLMCallSites, data.PreviousLLMCallSites)
+				}
+			})
 		}
 	})
 }

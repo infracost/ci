@@ -105,8 +105,8 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/infracost/analytics-go v0.3.1 h1:49bQMS+POOVgOfjxnVbdrb48l82lHMMKJUUBY7sqB7U=
 github.com/infracost/analytics-go v0.3.1/go.mod h1:qcJ5rVhxMOYrsdfVvZfpOBkxgo+4RzWFg3AdyJooav4=
-github.com/infracost/cli v0.0.14-0.20261207075058-aa513a3b5799 h1:lC4ftWbn2WBn86Z33CyFExOhG4cvViVq5TVyMmZyLeA=
-github.com/infracost/cli v0.0.14-0.20261207075058-aa513a3b5799/go.mod h1:8FpP7Gzcl8MWu/Th+p9SE+Rf7frrgeYI0wxwuHZ0dWk=
+github.com/infracost/cli v0.0.14-0.20261209194258-ae15d6e9203e h1:i451J0y5TCFZ1n1uo+fblnhuB8vKztQIoeOzlHZZrEQ=
+github.com/infracost/cli v0.0.14-0.20261209194258-ae15d6e9203e/go.mod h1:8FpP7Gzcl8MWu/Th+p9SE+Rf7frrgeYI0wxwuHZ0dWk=
 github.com/infracost/config v0.22.0 h1:KyTWFzcsrz9er8huXT1bO+3f/qOhdwMxbZUG/3/5aec=
 github.com/infracost/config v0.22.0/go.mod h1:D6y4UR71bjUIA0/WVeF1tyLqawbHYrwHVCVR1hdY4Vw=
 github.com/infracost/go-proto v1.58.0 h1:ZTAYK/fYiNdU4r88/+UehSoEiN/ypnjHY3PZVbLRYUQ=

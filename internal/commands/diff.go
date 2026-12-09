@@ -465,6 +465,7 @@ func diff(cfg *config.Config, args *diffArgs, vcsCtx diffContext, vcsClient vcs.
 		RepoID:                   runParams.RepositoryID,
 		RepoName:                 runParams.RepositoryName,
 	})
+	data.ChangedLine = llmCallSiteChangedLines(ctx, args.basePath, args.headPath, data)
 
 	// Upload first, so the comment can carry the run link and the dashboard has
 	// the run to judge. A failure is not fatal: the comment is worth more than

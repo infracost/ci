@@ -116,7 +116,6 @@ func BuildCommentData(opts CommentDataOptions) comment.Data {
 
 			allFinops = append(allFinops, head.FinopsResults...)
 			allTagging = append(allTagging, head.TagPolicyResults...)
-			llmCallSites = appendLLMCallSites(llmCallSites, name, head.LLMCallSites)
 		}
 
 		if base != nil {
@@ -129,7 +128,15 @@ func BuildCommentData(opts CommentDataOptions) comment.Data {
 
 			allPrevFinops = append(allPrevFinops, base.FinopsResults...)
 			allPrevTagging = append(allPrevTagging, base.TagPolicyResults...)
-			prevLLMCallSites = appendLLMCallSites(prevLLMCallSites, name, base.LLMCallSites)
+		}
+
+		if llmCallSitesRead(head, base) {
+			if head != nil {
+				llmCallSites = appendLLMCallSites(llmCallSites, name, head.LLMCallSites)
+			}
+			if base != nil {
+				prevLLMCallSites = appendLLMCallSites(prevLLMCallSites, name, base.LLMCallSites)
+			}
 		}
 
 		// Compute diff breakdown.
@@ -569,6 +576,16 @@ func aggregateResourceSummary(summary *comment.ResourceSummary, r *provider.Reso
 	for _, child := range r.ChildResources {
 		aggregateResourceSummary(summary, child)
 	}
+}
+
+// llmCallSitesRead reports whether a project's LLM call sites were read on
+// every side it's on, so they can be compared. A side whose call sites
+// weren't read (the project ended with a critical diagnostic, or its tree
+// couldn't be read) has none, which would make every call on the other side
+// look added or removed. Such a project's call sites are left out of both
+// sides, as vcs expects.
+func llmCallSitesRead(head, base *pkgscanner.ProjectResult) bool {
+	return (head == nil || head.LLMCallSitesRead) && (base == nil || base.LLMCallSitesRead)
 }
 
 // appendLLMCallSites adds a project's LLM call sites to out, for the comment
