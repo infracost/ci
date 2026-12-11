@@ -60,6 +60,10 @@ func diffChangedLines(ctx context.Context, base, head string) (map[int]bool, err
 	// runs; only the hunk headers are read.
 	args := hardenedArgs("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--", base, head)
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are controlled by caller
+	// --no-index still finds the repo at the cwd (the workspace checkout) and
+	// applies its config and attributes, so a clean filter there would run.
+	// With no repo, none of them apply.
+	cmd.Env = append(os.Environ(), "GIT_DIR=/nonexistent")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

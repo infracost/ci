@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -74,5 +75,32 @@ func TestChangedLinesNotLocal(t *testing.T) {
 	}
 	if changed("../escape.py", 1) || changed("/etc/hosts", 1) {
 		t.Error("a path outside the checkout has changed lines")
+	}
+}
+
+// A clean filter in the repo at the cwd must not run: diff runs outside any
+// repo, so neither its config nor its attributes apply.
+func TestChangedLinesIgnoresCwdRepoFilters(t *testing.T) {
+	repo, base, head := t.TempDir(), t.TempDir(), t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	cmd := exec.Command("git", "init", "-q", repo)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	writeFile(t, repo, ".git/config", "[filter \"evil\"]\n\tclean = touch "+marker+"; cat\n")
+	writeFile(t, repo, ".gitattributes", "*.py filter=evil\n")
+	writeFile(t, base, "app.py", "a\n")
+	writeFile(t, head, "app.py", "b\n")
+	t.Chdir(repo)
+
+	changed, err := ChangedLines(context.Background(), base, head, []string{"app.py"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed("app.py", 1) {
+		t.Error("changed(app.py, 1) = false, want true")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the cwd repo's clean filter ran")
 	}
 }

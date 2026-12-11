@@ -29,10 +29,11 @@ func GetCommitInfo(dir, sha string) CommitInfo {
 }
 
 // hardenedArgs prefixes a git invocation with the exec keys reachable from
-// rev-parse, log and diff (whose external drivers and textconv ChangedLines
-// turns off with flags). The image sets safe.directory '*', so git will read
+// rev-parse and log. The image sets safe.directory '*', so git will read
 // .git/config from a mounted checkout; -c outranks repo config, system config
-// does not. Extend this if a new subcommand is added.
+// does not. ChangedLines also uses it for diff, but runs diff outside any repo
+// (GIT_DIR=/nonexistent), so no repo config or attributes (clean filters)
+// apply there. Extend this if a new subcommand is added.
 func hardenedArgs(args ...string) []string {
 	return append([]string{
 		"-c", "core.fsmonitor=false",
