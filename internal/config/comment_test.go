@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -8,6 +9,7 @@ import (
 	pkgscanner "github.com/infracost/cli/pkg/scanner"
 	goprotoevent "github.com/infracost/go-proto/pkg/event"
 	"github.com/infracost/go-proto/pkg/rat"
+	"github.com/infracost/go-proto/pkg/tree/ai/code"
 	"github.com/infracost/proto/gen/go/infracost/provider"
 	"github.com/infracost/proto/gen/go/infracost/rational"
 	"github.com/infracost/vcs/pkg/vcs/comment"
@@ -900,6 +902,84 @@ func TestBuildCommentData(t *testing.T) {
 		})
 		if data.RunQuotaMessage != msg {
 			t.Errorf("RunQuotaMessage from base = %q, want %q", data.RunQuotaMessage, msg)
+		}
+	})
+
+	t.Run("LLM call sites", func(t *testing.T) {
+		before := code.CallSite{Address: "a", Filename: "app/chat.py", StartLine: 12, Model: "gpt-4o", Resolved: true}
+		after := before
+		after.Model = "gpt-4.1"
+		worker := code.CallSite{Address: "b", Filename: "worker/run.py", StartLine: 3, Model: "claude-sonnet-4-5", Resolved: true}
+		gone := code.CallSite{Address: "c", Filename: "old/x.py", StartLine: 1, Model: "gpt-4o", Resolved: true}
+
+		head := &DirectoryResult{Projects: []pkgscanner.ProjectResult{
+			{Name: "infra", LLMCallSitesRead: true},
+			{Name: "app", LLMCallSites: []code.CallSite{after}, LLMCallSitesRead: true},
+			{Name: "worker", LLMCallSites: []code.CallSite{worker}, LLMCallSitesRead: true},
+		}}
+		base := &DirectoryResult{Projects: []pkgscanner.ProjectResult{
+			{Name: "app", LLMCallSites: []code.CallSite{before}, LLMCallSitesRead: true},
+			{Name: "removed", LLMCallSites: []code.CallSite{gone}, LLMCallSitesRead: true},
+		}}
+
+		data := BuildCommentData(CommentDataOptions{BaseResult: base, HeadResult: head, Currency: "USD", Branch: "main"})
+
+		wantHead := []comment.LLMCallSite{
+			{ProjectName: "app", CallSite: after},
+			{ProjectName: "worker", CallSite: worker},
+		}
+		wantBase := []comment.LLMCallSite{
+			{ProjectName: "app", CallSite: before},
+			{ProjectName: "removed", CallSite: gone},
+		}
+		if !reflect.DeepEqual(data.LLMCallSites, wantHead) {
+			t.Errorf("LLMCallSites = %+v, want %+v", data.LLMCallSites, wantHead)
+		}
+		if !reflect.DeepEqual(data.PreviousLLMCallSites, wantBase) {
+			t.Errorf("PreviousLLMCallSites = %+v, want %+v", data.PreviousLLMCallSites, wantBase)
+		}
+
+		// The comment lists the changed and the added call site, not the
+		// removed one.
+		body, err := comment.Render(comment.FlatTemplate, 65536, comment.SizeUnitRunes, nil, data)
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		if !strings.Contains(body, "adds or changes 2 LLM call sites") {
+			t.Errorf("comment doesn't list 2 LLM call sites:\n%s", body)
+		}
+		if strings.Contains(body, "old/x.py") {
+			t.Errorf("comment lists the removed call site:\n%s", body)
+		}
+	})
+
+	// A side whose call sites weren't read has none, so comparing it would
+	// make every call on the other side look added or removed. The project is
+	// left out of both sides.
+	t.Run("LLM call sites not read", func(t *testing.T) {
+		site := code.CallSite{Address: "a", Filename: "app/chat.py", StartLine: 12, Model: "gpt-4o", Resolved: true}
+		read := pkgscanner.ProjectResult{Name: "app", LLMCallSites: []code.CallSite{site}, LLMCallSitesRead: true}
+		notRead := pkgscanner.ProjectResult{Name: "app"}
+
+		for name, tc := range map[string]struct {
+			head, base []pkgscanner.ProjectResult
+		}{
+			"base not read":            {head: []pkgscanner.ProjectResult{read}, base: []pkgscanner.ProjectResult{notRead}},
+			"head not read":            {head: []pkgscanner.ProjectResult{notRead}, base: []pkgscanner.ProjectResult{read}},
+			"added project not read":   {head: []pkgscanner.ProjectResult{notRead}},
+			"removed project not read": {base: []pkgscanner.ProjectResult{notRead}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				data := BuildCommentData(CommentDataOptions{
+					BaseResult: &DirectoryResult{Projects: tc.base},
+					HeadResult: &DirectoryResult{Projects: tc.head},
+					Currency:   "USD",
+					Branch:     "main",
+				})
+				if len(data.LLMCallSites) != 0 || len(data.PreviousLLMCallSites) != 0 {
+					t.Errorf("LLMCallSites = %+v, PreviousLLMCallSites = %+v, want neither", data.LLMCallSites, data.PreviousLLMCallSites)
+				}
+			})
 		}
 	})
 }

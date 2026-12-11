@@ -4,11 +4,11 @@ go 1.26.10
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
-	github.com/infracost/cli v0.0.14-0.20261124122517-6771a36b9c34
+	github.com/infracost/cli v0.0.14-0.20261209194258-ae15d6e9203e
 	github.com/infracost/config v0.22.0
-	github.com/infracost/go-proto v1.57.1
+	github.com/infracost/go-proto v1.58.0
 	github.com/infracost/proto v1.184.0
-	github.com/infracost/vcs v0.13.0
+	github.com/infracost/vcs v0.15.0
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

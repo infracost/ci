@@ -6,6 +6,7 @@ import (
 	pkgscanner "github.com/infracost/cli/pkg/scanner"
 	goprotoevent "github.com/infracost/go-proto/pkg/event"
 	"github.com/infracost/go-proto/pkg/rat"
+	"github.com/infracost/go-proto/pkg/tree/ai/code"
 	"github.com/infracost/proto/gen/go/infracost/parser/event"
 	"github.com/infracost/proto/gen/go/infracost/provider"
 	"github.com/infracost/vcs/pkg/vcs/comment"
@@ -84,6 +85,7 @@ func BuildCommentData(opts CommentDataOptions) comment.Data {
 	var summary comment.ResourceSummary
 	var allFinops, allPrevFinops []*provider.FinopsPolicyResult
 	var allTagging, allPrevTagging []goprotoevent.TaggingPolicyResult
+	var llmCallSites, prevLLMCallSites []comment.LLMCallSite
 	totalMonthlyCost := rat.Zero
 	pastTotalMonthlyCost := rat.Zero
 
@@ -126,6 +128,15 @@ func BuildCommentData(opts CommentDataOptions) comment.Data {
 
 			allPrevFinops = append(allPrevFinops, base.FinopsResults...)
 			allPrevTagging = append(allPrevTagging, base.TagPolicyResults...)
+		}
+
+		if llmCallSitesRead(head, base) {
+			if head != nil {
+				llmCallSites = appendLLMCallSites(llmCallSites, name, head.LLMCallSites)
+			}
+			if base != nil {
+				prevLLMCallSites = appendLLMCallSites(prevLLMCallSites, name, base.LLMCallSites)
+			}
 		}
 
 		// Compute diff breakdown.
@@ -188,6 +199,8 @@ func BuildCommentData(opts CommentDataOptions) comment.Data {
 		PreviousTaggingPolicyResults:    allPrevTagging,
 		GuardrailResults:                opts.GuardrailResults,
 		PreviousGuardrailResults:        opts.PreviousGuardrailResults,
+		LLMCallSites:                    llmCallSites,
+		PreviousLLMCallSites:            prevLLMCallSites,
 		BudgetResults:                   convertBudgetResults(opts.BudgetResults),
 		RepoName:                        opts.RepoName,
 	}
@@ -563,4 +576,23 @@ func aggregateResourceSummary(summary *comment.ResourceSummary, r *provider.Reso
 	for _, child := range r.ChildResources {
 		aggregateResourceSummary(summary, child)
 	}
+}
+
+// llmCallSitesRead reports whether a project's LLM call sites were read on
+// every side it's on, so they can be compared. A side whose call sites
+// weren't read (the project ended with a critical diagnostic, or its tree
+// couldn't be read) has none, which would make every call on the other side
+// look added or removed. Such a project's call sites are left out of both
+// sides, as vcs expects.
+func llmCallSitesRead(head, base *pkgscanner.ProjectResult) bool {
+	return (head == nil || head.LLMCallSitesRead) && (base == nil || base.LLMCallSitesRead)
+}
+
+// appendLLMCallSites adds a project's LLM call sites to out, for the comment
+// to list the ones the PR adds or changes.
+func appendLLMCallSites(out []comment.LLMCallSite, project string, sites []code.CallSite) []comment.LLMCallSite {
+	for _, site := range sites {
+		out = append(out, comment.LLMCallSite{ProjectName: project, CallSite: site})
+	}
+	return out
 }
