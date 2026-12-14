@@ -304,14 +304,24 @@ jobs:
     needs: [version, checksums]
     environment: release
     permissions:
-      contents: write
+      contents: read
+      id-token: write
     outputs:
       latest: ${{ steps.publish.outputs.LATEST }}
     steps:
+      # Publishing creates the tag, which the org tag ruleset only lets the
+      # ci-tag identity do.
+      - uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+        id: tag-token
+        with:
+          domain: sts.infracost.io
+          scope: infracost
+          identity: ci-tag
+
       - name: Publish release
         id: publish
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.tag-token.outputs.token }}
           TAG: v${{ needs.version.outputs.version }}
           VERSION: ${{ needs.version.outputs.version }}
           REPOSITORY: ${{ github.repository }}
@@ -348,8 +358,10 @@ jobs:
           else
             echo "LATEST=false" >> "$GITHUB_OUTPUT"
           fi
+          # Publish on the commit this run built.
           gh release edit "$TAG" \
             --repo "$REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --draft=false \
             "$LATEST"
 
