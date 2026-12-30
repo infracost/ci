@@ -29,12 +29,9 @@ func run() int {
 	cfg := new(config.Config)
 	defer func() {
 		if r := recover(); r != nil {
-			tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
-			panicValue := fmt.Sprint(r)
-			stack := stacktrace.Sanitize(debug.Stack(), "github.com/infracost/cli/", "github.com/infracost/ci/v2/")
-			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
-				Error:      &panicValue,
-				Stacktrace: &stack,
+			_ = analytics.TrackInfracostError(context.Background(), newTracker(context.Background(), cfg), analytics.InfracostErrorProperties{
+				Error:      new(fmt.Sprint(r)),
+				Stacktrace: new(stacktrace.Sanitize(debug.Stack(), "github.com/infracost/cli/", "github.com/infracost/ci/v2/")),
 			})
 			_, _ = fmt.Fprintf(os.Stderr, "An unexpected error occurred. This is a bug in Infracost, please report it at https://github.com/infracost/infracost/issues\n\n")
 			_, _ = fmt.Fprintf(os.Stderr, "panic: %v\n\n%s\n", r, debug.Stack())
@@ -84,13 +81,7 @@ func run() int {
 		for _, diag := range diags.Critical().Unwrap() {
 			_, _ = fmt.Fprintf(os.Stderr, "%s\n", diag.FormatMessage())
 		}
-		tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
-		for _, diag := range diags.Critical().Unwrap() {
-			message := diag.String()
-			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
-				Error: &message,
-			})
-		}
+		trackCriticalDiagnostics(context.Background(), newTracker(context.Background(), cfg), diags)
 		return 1
 	}
 
@@ -111,13 +102,7 @@ func run() int {
 		if inputHint != "" {
 			_, _ = fmt.Fprintln(os.Stderr, inputHint)
 		}
-		tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
-		for _, diag := range diags.Critical().Unwrap() {
-			message := diag.String()
-			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
-				Error: &message,
-			})
-		}
+		trackCriticalDiagnostics(context.Background(), newTracker(context.Background(), cfg), diags)
 		return 1
 	}
 
@@ -129,4 +114,16 @@ func run() int {
 	}
 
 	return 0
+}
+
+func newTracker(ctx context.Context, cfg *config.Config) analytics.AnalyticsClient {
+	return cfg.Events.Tracker(api.Client(ctx, cfg.Auth.TokenFromCache(ctx), cfg.OrgID))
+}
+
+func trackCriticalDiagnostics(ctx context.Context, tracker analytics.AnalyticsClient, diags *diagnostic.Diagnostics) {
+	for _, diag := range diags.Critical().Unwrap() {
+		_ = analytics.TrackInfracostError(ctx, tracker, analytics.InfracostErrorProperties{
+			Error: new(diag.String()),
+		})
+	}
 }

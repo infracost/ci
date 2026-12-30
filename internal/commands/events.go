@@ -18,8 +18,8 @@ func trackRun(ctx context.Context, tracker analytics.AnalyticsClient, result *co
 	var totalNoPrice int
 	var totalUnsupported int
 
-	supportedTypeCounts := make(map[string]int)
-	unsupportedTypeCounts := make(map[string]int)
+	supportedCounts := make(map[string]int)
+	unsupportedCounts := make(map[string]int)
 
 	var supportedList []string
 	var unsupportedList []string
@@ -31,20 +31,18 @@ func trackRun(ctx context.Context, tracker analytics.AnalyticsClient, result *co
 			switch {
 			case !r.IsSupported:
 				totalUnsupported++
-				unsupportedTypeCounts[r.Type]++
+				unsupportedCounts[r.Type]++
 				unsupportedList = append(unsupportedList, r.Type)
 			case r.IsFree:
 				totalNoPrice++
 			default:
 				totalSupported++
-				supportedTypeCounts[r.Type]++
+				supportedCounts[r.Type]++
 				supportedList = append(supportedList, r.Type)
 			}
 		}
 	}
 
-	supportedCounts := countsAsAny(supportedTypeCounts)
-	unsupportedCounts := countsAsAny(unsupportedTypeCounts)
 	hasUsageFile := result.EstimatedUsageCounts != nil
 
 	props := analytics.InfracostRunProperties{
@@ -54,9 +52,9 @@ func trackRun(ctx context.Context, tracker analytics.AnalyticsClient, result *co
 		TotalSupportedResources:   &totalSupported,
 		TotalNoPriceResources:     &totalNoPrice,
 		TotalUnsupportedResources: &totalUnsupported,
-		SupportedResourceCounts:   &supportedCounts,
+		SupportedResourceCounts:   new(countsAsAny(supportedCounts)),
 		SupportedResourcesList:    &supportedList,
-		UnsupportedResourceCounts: &unsupportedCounts,
+		UnsupportedResourceCounts: new(countsAsAny(unsupportedCounts)),
 		UnsupportedResourcesList:  &unsupportedList,
 		HasUsageFile:              &hasUsageFile,
 	}
@@ -80,13 +78,11 @@ func trackRun(ctx context.Context, tracker analytics.AnalyticsClient, result *co
 			}
 		}
 
-		estimatedCounts := countsAsAny(result.EstimatedUsageCounts)
-		unestimatedCounts := countsAsAny(result.UnestimatedUsageCounts)
 		props.TotalEstimatedUsages = &totalEstimated
 		props.TotalUnestimatedUsages = &totalUnestimated
-		props.EstimatedUsageCounts = &estimatedCounts
+		props.EstimatedUsageCounts = new(countsAsAny(result.EstimatedUsageCounts))
 		props.EstimatedUsageList = &estimatedList
-		props.UnestimatedUsageCounts = &unestimatedCounts
+		props.UnestimatedUsageCounts = new(countsAsAny(result.UnestimatedUsageCounts))
 		props.UnestimatedUsageList = &unestimatedList
 	}
 
@@ -244,7 +240,6 @@ func trackFinopsDiff(ctx context.Context, tracker analytics.AnalyticsClient, run
 		current[r.PolicySlug] = addrs
 	}
 
-	source := analytics.CloudIssueFixedSource_Ci
 	for _, prev := range other {
 		for _, fr := range prev.FailingResources {
 			if cur, ok := current[prev.PolicySlug]; ok {
@@ -252,15 +247,12 @@ func trackFinopsDiff(ctx context.Context, tracker analytics.AnalyticsClient, run
 					continue
 				}
 			}
-			_ = analytics.TrackCloudIssueFixed(ctx, tracker, analytics.CloudIssueFixedProperties{
-				OrgId:           runParams.OrganizationID,
+			trackIssueFixed(ctx, tracker, runParams, analytics.CloudIssueFixedProperties{
 				PolicyId:        prev.PolicyId,
 				PolicySlug:      &prev.PolicySlug,
 				Type:            analytics.CloudIssueFixedType_FinopsPolicy,
-				RepoId:          runParams.RepositoryID,
 				ProjectName:     p.Name,
 				ResourceAddress: fr.CauseAddress,
-				Source:          &source,
 			})
 		}
 	}
@@ -276,7 +268,6 @@ func trackTaggingDiff(ctx context.Context, tracker analytics.AnalyticsClient, ru
 		current[r.TagPolicyID] = addrs
 	}
 
-	source := analytics.CloudIssueFixedSource_Ci
 	for _, prev := range other {
 		for _, fr := range prev.FailingResources {
 			if cur, ok := current[prev.TagPolicyID]; ok {
@@ -284,17 +275,21 @@ func trackTaggingDiff(ctx context.Context, tracker analytics.AnalyticsClient, ru
 					continue
 				}
 			}
-			_ = analytics.TrackCloudIssueFixed(ctx, tracker, analytics.CloudIssueFixedProperties{
-				OrgId:           runParams.OrganizationID,
+			trackIssueFixed(ctx, tracker, runParams, analytics.CloudIssueFixedProperties{
 				PolicyId:        prev.TagPolicyID,
 				Type:            analytics.CloudIssueFixedType_TagPolicy,
-				RepoId:          runParams.RepositoryID,
 				ProjectName:     p.Name,
 				ResourceAddress: fr.Address,
-				Source:          &source,
 			})
 		}
 	}
+}
+
+func trackIssueFixed(ctx context.Context, tracker analytics.AnalyticsClient, runParams *config.ParsedRunParameters, props analytics.CloudIssueFixedProperties) {
+	props.OrgId = runParams.OrganizationID
+	props.RepoId = runParams.RepositoryID
+	props.Source = new(analytics.CloudIssueFixedSource_Ci)
+	_ = analytics.TrackCloudIssueFixed(ctx, tracker, props)
 }
 
 func countsAsAny(counts map[string]int) map[string]any {
