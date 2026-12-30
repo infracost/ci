@@ -3,7 +3,7 @@ package commands
 import (
 	"context"
 
-	"github.com/infracost/ci/v2/internal/api/events"
+	analytics "github.com/infracost/analytics-go"
 	"github.com/infracost/ci/v2/internal/config"
 	pkgscanner "github.com/infracost/cli/pkg/scanner"
 	goprotoevent "github.com/infracost/go-proto/pkg/event"
@@ -12,14 +12,14 @@ import (
 
 // trackRun fires an "infracost-run" event with resource counts, usage info,
 // and (when a previous result is available) diff counts.
-func trackRun(ctx context.Context, client events.Client, result *config.DirectoryResult, prev *config.DirectoryResult, runSeconds float64, outputFormat string) {
+func trackRun(ctx context.Context, tracker analytics.AnalyticsClient, result *config.DirectoryResult, prev *config.DirectoryResult, runSeconds float64, outputFormat string) {
 	var totalResources int
 	var totalSupported int
 	var totalNoPrice int
 	var totalUnsupported int
 
-	supportedCounts := make(map[string]int)
-	unsupportedCounts := make(map[string]int)
+	supportedTypeCounts := make(map[string]int)
+	unsupportedTypeCounts := make(map[string]int)
 
 	var supportedList []string
 	var unsupportedList []string
@@ -31,33 +31,36 @@ func trackRun(ctx context.Context, client events.Client, result *config.Director
 			switch {
 			case !r.IsSupported:
 				totalUnsupported++
-				unsupportedCounts[r.Type]++
+				unsupportedTypeCounts[r.Type]++
 				unsupportedList = append(unsupportedList, r.Type)
 			case r.IsFree:
 				totalNoPrice++
 			default:
 				totalSupported++
-				supportedCounts[r.Type]++
+				supportedTypeCounts[r.Type]++
 				supportedList = append(supportedList, r.Type)
 			}
 		}
 	}
 
-	extra := []interface{}{
-		"runSeconds", runSeconds,
-		"outputFormat", outputFormat,
-		"totalResources", totalResources,
-		"totalSupportedResources", totalSupported,
-		"totalNoPriceResources", totalNoPrice,
-		"totalUnsupportedResources", totalUnsupported,
-		"supportedResourceCounts", supportedCounts,
-		"supportedResourcesList", supportedList,
-		"unsupportedResourceCounts", unsupportedCounts,
-		"unsupportedResourcesList", unsupportedList,
+	supportedCounts := countsAsAny(supportedTypeCounts)
+	unsupportedCounts := countsAsAny(unsupportedTypeCounts)
+	hasUsageFile := result.EstimatedUsageCounts != nil
+
+	props := analytics.InfracostRunProperties{
+		RunSeconds:                &runSeconds,
+		OutputFormat:              &outputFormat,
+		TotalResources:            &totalResources,
+		TotalSupportedResources:   &totalSupported,
+		TotalNoPriceResources:     &totalNoPrice,
+		TotalUnsupportedResources: &totalUnsupported,
+		SupportedResourceCounts:   &supportedCounts,
+		SupportedResourcesList:    &supportedList,
+		UnsupportedResourceCounts: &unsupportedCounts,
+		UnsupportedResourcesList:  &unsupportedList,
+		HasUsageFile:              &hasUsageFile,
 	}
 
-	hasUsageFile := result.EstimatedUsageCounts != nil
-	extra = append(extra, "hasUsageFile", hasUsageFile)
 	if hasUsageFile {
 		var totalEstimated int
 		var totalUnestimated int
@@ -77,33 +80,31 @@ func trackRun(ctx context.Context, client events.Client, result *config.Director
 			}
 		}
 
-		extra = append(extra,
-			"totalEstimatedUsages", totalEstimated,
-			"totalUnestimatedUsages", totalUnestimated,
-			"estimatedUsageCounts", result.EstimatedUsageCounts,
-			"estimatedUsageList", estimatedList,
-			"unestimatedUsageCounts", result.UnestimatedUsageCounts,
-			"unestimatedUsageList", unestimatedList,
-		)
+		estimatedCounts := countsAsAny(result.EstimatedUsageCounts)
+		unestimatedCounts := countsAsAny(result.UnestimatedUsageCounts)
+		props.TotalEstimatedUsages = &totalEstimated
+		props.TotalUnestimatedUsages = &totalUnestimated
+		props.EstimatedUsageCounts = &estimatedCounts
+		props.EstimatedUsageList = &estimatedList
+		props.UnestimatedUsageCounts = &unestimatedCounts
+		props.UnestimatedUsageList = &unestimatedList
 	}
 
 	if prev != nil {
 		diff := computeRunDiff(result, prev)
-		extra = append(extra,
-			"newResourceCount", diff.newResources,
-			"changedResourceCount", diff.changedResources,
-			"newIssueCount", diff.newIssues,
-			"existingIssueCount", diff.existingIssues,
-		)
+		props.NewResourceCount = &diff.newResources
+		props.ChangedResourceCount = &diff.changedResources
+		props.NewIssueCount = &diff.newIssues
+		props.ExistingIssueCount = &diff.existingIssues
 	}
 
-	client.Push(ctx, "infracost-run", extra...)
+	_ = analytics.TrackInfracostRun(ctx, tracker, props)
 }
 
 // trackDiff compares head results against base results and fires a
 // "cloud-issue-fixed" event for every policy violation that was present in
 // base but is no longer present in head. Projects are matched by name.
-func trackDiff(ctx context.Context, client events.Client, head *config.DirectoryResult, base *config.DirectoryResult) {
+func trackDiff(ctx context.Context, tracker analytics.AnalyticsClient, runParams *config.ParsedRunParameters, head *config.DirectoryResult, base *config.DirectoryResult) {
 	if base == nil {
 		return
 	}
@@ -124,8 +125,8 @@ func trackDiff(ctx context.Context, client events.Client, head *config.Directory
 		if !ok {
 			continue
 		}
-		trackFinopsDiff(ctx, client, p, old.FinopsResults)
-		trackTaggingDiff(ctx, client, p, old.TagPolicyResults)
+		trackFinopsDiff(ctx, tracker, runParams, p, old.FinopsResults)
+		trackTaggingDiff(ctx, tracker, runParams, p, old.TagPolicyResults)
 	}
 }
 
@@ -233,7 +234,7 @@ func countIssues(p pkgscanner.ProjectResult) int {
 	return total
 }
 
-func trackFinopsDiff(ctx context.Context, client events.Client, p *pkgscanner.ProjectResult, other []*provider.FinopsPolicyResult) {
+func trackFinopsDiff(ctx context.Context, tracker analytics.AnalyticsClient, runParams *config.ParsedRunParameters, p *pkgscanner.ProjectResult, other []*provider.FinopsPolicyResult) {
 	current := make(map[string]map[string]struct{})
 	for _, r := range p.FinopsResults {
 		addrs := make(map[string]struct{}, len(r.FailingResources))
@@ -243,6 +244,7 @@ func trackFinopsDiff(ctx context.Context, client events.Client, p *pkgscanner.Pr
 		current[r.PolicySlug] = addrs
 	}
 
+	source := analytics.CloudIssueFixedSource_Ci
 	for _, prev := range other {
 		for _, fr := range prev.FailingResources {
 			if cur, ok := current[prev.PolicySlug]; ok {
@@ -250,20 +252,21 @@ func trackFinopsDiff(ctx context.Context, client events.Client, p *pkgscanner.Pr
 					continue
 				}
 			}
-			client.Push(ctx, "cloud-issue-fixed",
-				"policyId", prev.PolicyId,
-				"policySlug", prev.PolicySlug,
-				"type", "finops-policy",
-				"projectName", p.Name,
-				"resourceAddress", fr.CauseAddress,
-				"pullRequestId", "",
-				"autoFixPullRequest", false,
-			)
+			_ = analytics.TrackCloudIssueFixed(ctx, tracker, analytics.CloudIssueFixedProperties{
+				OrgId:           runParams.OrganizationID,
+				PolicyId:        prev.PolicyId,
+				PolicySlug:      &prev.PolicySlug,
+				Type:            analytics.CloudIssueFixedType_FinopsPolicy,
+				RepoId:          runParams.RepositoryID,
+				ProjectName:     p.Name,
+				ResourceAddress: fr.CauseAddress,
+				Source:          &source,
+			})
 		}
 	}
 }
 
-func trackTaggingDiff(ctx context.Context, client events.Client, p *pkgscanner.ProjectResult, other []goprotoevent.TaggingPolicyResult) {
+func trackTaggingDiff(ctx context.Context, tracker analytics.AnalyticsClient, runParams *config.ParsedRunParameters, p *pkgscanner.ProjectResult, other []goprotoevent.TaggingPolicyResult) {
 	current := make(map[string]map[string]struct{})
 	for _, r := range p.TagPolicyResults {
 		addrs := make(map[string]struct{}, len(r.FailingResources))
@@ -273,6 +276,7 @@ func trackTaggingDiff(ctx context.Context, client events.Client, p *pkgscanner.P
 		current[r.TagPolicyID] = addrs
 	}
 
+	source := analytics.CloudIssueFixedSource_Ci
 	for _, prev := range other {
 		for _, fr := range prev.FailingResources {
 			if cur, ok := current[prev.TagPolicyID]; ok {
@@ -280,14 +284,26 @@ func trackTaggingDiff(ctx context.Context, client events.Client, p *pkgscanner.P
 					continue
 				}
 			}
-			client.Push(ctx, "cloud-issue-fixed",
-				"policyId", prev.TagPolicyID,
-				"type", "tag-policy",
-				"projectName", p.Name,
-				"resourceAddress", fr.Address,
-				"pullRequestId", "",
-				"autoFixPullRequest", false,
-			)
+			_ = analytics.TrackCloudIssueFixed(ctx, tracker, analytics.CloudIssueFixedProperties{
+				OrgId:           runParams.OrganizationID,
+				PolicyId:        prev.TagPolicyID,
+				Type:            analytics.CloudIssueFixedType_TagPolicy,
+				RepoId:          runParams.RepositoryID,
+				ProjectName:     p.Name,
+				ResourceAddress: fr.Address,
+				Source:          &source,
+			})
 		}
 	}
+}
+
+func countsAsAny(counts map[string]int) map[string]any {
+	if counts == nil {
+		return nil
+	}
+	converted := make(map[string]any, len(counts))
+	for name, count := range counts {
+		converted[name] = count
+	}
+	return converted
 }

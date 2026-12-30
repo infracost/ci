@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime/debug"
 
+	analytics "github.com/infracost/analytics-go"
 	"github.com/infracost/ci/v2/internal/api"
 	"github.com/infracost/ci/v2/internal/api/events"
 	"github.com/infracost/ci/v2/internal/commands"
@@ -28,8 +29,13 @@ func run() int {
 	cfg := new(config.Config)
 	defer func() {
 		if r := recover(); r != nil {
-			client := cfg.Events.Client(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
-			client.Push(context.Background(), "infracost-error", "error", r, "stacktrace", stacktrace.Sanitize(debug.Stack(), "github.com/infracost/cli/", "github.com/infracost/ci/v2/"))
+			tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
+			panicValue := fmt.Sprint(r)
+			stack := stacktrace.Sanitize(debug.Stack(), "github.com/infracost/cli/", "github.com/infracost/ci/v2/")
+			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
+				Error:      &panicValue,
+				Stacktrace: &stack,
+			})
 			_, _ = fmt.Fprintf(os.Stderr, "An unexpected error occurred. This is a bug in Infracost, please report it at https://github.com/infracost/infracost/issues\n\n")
 			_, _ = fmt.Fprintf(os.Stderr, "panic: %v\n\n%s\n", r, debug.Stack())
 			os.Exit(1)
@@ -78,9 +84,12 @@ func run() int {
 		for _, diag := range diags.Critical().Unwrap() {
 			_, _ = fmt.Fprintf(os.Stderr, "%s\n", diag.FormatMessage())
 		}
-		client := cfg.Events.Client(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
+		tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
 		for _, diag := range diags.Critical().Unwrap() {
-			client.Push(context.Background(), "infracost-error", "error", diag.String())
+			message := diag.String()
+			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
+				Error: &message,
+			})
 		}
 		return 1
 	}
@@ -102,9 +111,12 @@ func run() int {
 		if inputHint != "" {
 			_, _ = fmt.Fprintln(os.Stderr, inputHint)
 		}
-		client := cfg.Events.Client(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
+		tracker := cfg.Events.Tracker(api.Client(context.Background(), cfg.Auth.TokenFromCache(context.Background()), cfg.OrgID))
 		for _, diag := range diags.Critical().Unwrap() {
-			client.Push(context.Background(), "infracost-error", "error", diag.String())
+			message := diag.String()
+			_ = analytics.TrackInfracostError(context.Background(), tracker, analytics.InfracostErrorProperties{
+				Error: &message,
+			})
 		}
 		return 1
 	}

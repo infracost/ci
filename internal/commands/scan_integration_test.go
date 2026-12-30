@@ -92,7 +92,7 @@ func TestScan_BasicUpload(t *testing.T) {
 	if env["outputFormat"] != "upload" {
 		t.Errorf("expected outputFormat 'upload', got %v", env["outputFormat"])
 	}
-	if env["totalResources"] == nil || env["totalResources"].(int) == 0 {
+	if env["totalResources"] == nil || env["totalResources"].(float64) == 0 {
 		t.Error("expected non-zero totalResources in infracost-run event")
 	}
 }
