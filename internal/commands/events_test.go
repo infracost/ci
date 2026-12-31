@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/infracost/ci/v2/internal/api/events"
 	"github.com/infracost/ci/v2/internal/api/events/mocks"
 	"github.com/infracost/ci/v2/internal/config"
 	pkgscanner "github.com/infracost/cli/pkg/scanner"
@@ -11,6 +12,8 @@ import (
 	"github.com/infracost/proto/gen/go/infracost/provider"
 	"github.com/stretchr/testify/mock"
 )
+
+var testRunParams = &config.ParsedRunParameters{OrganizationID: "org-1", RepositoryID: "repo-1"}
 
 func TestTrackRun_BasicResourceCounts(t *testing.T) {
 	client := mocks.NewMockClient(t)
@@ -37,13 +40,13 @@ func TestTrackRun_BasicResourceCounts(t *testing.T) {
 		}).
 		Return()
 
-	trackRun(context.Background(), client, result, nil, 1.5, "upload")
+	trackRun(context.Background(), events.NewTracker(client), result, nil, 1.5, "upload")
 
 	env := toMap(t, captured)
-	assertEq(t, env, "totalResources", 4)
-	assertEq(t, env, "totalSupportedResources", 2)
-	assertEq(t, env, "totalNoPriceResources", 1)
-	assertEq(t, env, "totalUnsupportedResources", 1)
+	assertEq(t, env, "totalResources", float64(4))
+	assertEq(t, env, "totalSupportedResources", float64(2))
+	assertEq(t, env, "totalNoPriceResources", float64(1))
+	assertEq(t, env, "totalUnsupportedResources", float64(1))
 	assertEq(t, env, "runSeconds", 1.5)
 	assertEq(t, env, "outputFormat", "upload")
 	assertEq(t, env, "hasUsageFile", false)
@@ -71,12 +74,12 @@ func TestTrackRun_WithUsageFile(t *testing.T) {
 		}).
 		Return()
 
-	trackRun(context.Background(), client, result, nil, 0.5, "upload")
+	trackRun(context.Background(), events.NewTracker(client), result, nil, 0.5, "upload")
 
 	env := toMap(t, captured)
 	assertEq(t, env, "hasUsageFile", true)
-	assertEq(t, env, "totalEstimatedUsages", 2)
-	assertEq(t, env, "totalUnestimatedUsages", 1)
+	assertEq(t, env, "totalEstimatedUsages", float64(2))
+	assertEq(t, env, "totalUnestimatedUsages", float64(1))
 }
 
 func TestTrackRun_WithDiff(t *testing.T) {
@@ -112,11 +115,11 @@ func TestTrackRun_WithDiff(t *testing.T) {
 		}).
 		Return()
 
-	trackRun(context.Background(), client, current, prev, 2.0, "comment")
+	trackRun(context.Background(), events.NewTracker(client), current, prev, 2.0, "comment")
 
 	env := toMap(t, captured)
-	assertEq(t, env, "newResourceCount", 1)
-	assertEq(t, env, "changedResourceCount", 1)
+	assertEq(t, env, "newResourceCount", float64(1))
+	assertEq(t, env, "changedResourceCount", float64(1))
 }
 
 func TestTrackDiff_FinopsFixed(t *testing.T) {
@@ -162,6 +165,9 @@ func TestTrackDiff_FinopsFixed(t *testing.T) {
 		Push(mock.Anything, "cloud-issue-fixed", mock.Anything).
 		Run(func(_ context.Context, _ string, extra ...interface{}) {
 			env := toMap(t, extra)
+			assertEq(t, env, "orgId", "org-1")
+			assertEq(t, env, "repoId", "repo-1")
+			assertEq(t, env, "source", "ci")
 			assertEq(t, env, "policyId", "fp-1")
 			assertEq(t, env, "policySlug", "aws-gp2-volumes")
 			assertEq(t, env, "type", "finops-policy")
@@ -170,7 +176,7 @@ func TestTrackDiff_FinopsFixed(t *testing.T) {
 		Return().
 		Once()
 
-	trackDiff(context.Background(), client, head, base)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, head, base)
 }
 
 func TestTrackDiff_TaggingFixed(t *testing.T) {
@@ -205,6 +211,9 @@ func TestTrackDiff_TaggingFixed(t *testing.T) {
 		Push(mock.Anything, "cloud-issue-fixed", mock.Anything).
 		Run(func(_ context.Context, _ string, extra ...interface{}) {
 			env := toMap(t, extra)
+			assertEq(t, env, "orgId", "org-1")
+			assertEq(t, env, "repoId", "repo-1")
+			assertEq(t, env, "source", "ci")
 			assertEq(t, env, "policyId", "tp-1")
 			assertEq(t, env, "type", "tag-policy")
 			assertEq(t, env, "resourceAddress", "aws_instance.untagged")
@@ -212,7 +221,7 @@ func TestTrackDiff_TaggingFixed(t *testing.T) {
 		Return().
 		Once()
 
-	trackDiff(context.Background(), client, head, base)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, head, base)
 }
 
 func TestTrackDiff_QuotaFailedProject(t *testing.T) {
@@ -250,13 +259,13 @@ func TestTrackDiff_QuotaFailedProject(t *testing.T) {
 	}
 
 	// No Push calls expected — nothing was fixed, the project was never priced.
-	trackDiff(context.Background(), client, head, base)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, head, base)
 }
 
 func TestTrackDiff_NilBase(t *testing.T) {
 	client := mocks.NewMockClient(t)
 	// No Push calls expected.
-	trackDiff(context.Background(), client, &config.DirectoryResult{}, nil)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, &config.DirectoryResult{}, nil)
 }
 
 func TestTrackDiff_NoMatchingProject(t *testing.T) {
@@ -270,7 +279,7 @@ func TestTrackDiff_NoMatchingProject(t *testing.T) {
 	}
 
 	// No Push calls expected — projects don't match.
-	trackDiff(context.Background(), client, head, base)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, head, base)
 }
 
 func TestTrackDiff_NothingFixed(t *testing.T) {
@@ -293,7 +302,7 @@ func TestTrackDiff_NothingFixed(t *testing.T) {
 	}
 
 	// Same violations in base and head — no events.
-	trackDiff(context.Background(), client, results, results)
+	trackDiff(context.Background(), events.NewTracker(client), testRunParams, results, results)
 }
 
 func TestComputeRunDiff_NewProject(t *testing.T) {

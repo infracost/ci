@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
+	github.com/infracost/analytics-go v0.9.0
 	github.com/infracost/cli v0.0.14-0.20261209194258-ae15d6e9203e
 	github.com/infracost/config v0.22.0
 	github.com/infracost/go-proto v1.58.0
@@ -49,7 +50,6 @@ require (
 	github.com/hashicorp/hcl/v2 v2.24.0 // indirect
 	github.com/hashicorp/yamux v0.1.2 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/infracost/analytics-go v0.3.1 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/liamg/tml v0.7.1 // indirect

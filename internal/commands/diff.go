@@ -523,9 +523,9 @@ func diff(cfg *config.Config, args *diffArgs, vcsCtx diffContext, vcsClient vcs.
 
 	savePostedComment(ctx, dashboardClient, runID, body, postResult)
 
-	eventsClient := cfg.Events.Client(httpClient)
-	trackRun(ctx, eventsClient, headResult, baseResult, runSeconds, "comment")
-	trackDiff(ctx, eventsClient, headResult, baseResult)
+	tracker := cfg.Events.Tracker(httpClient)
+	trackRun(ctx, tracker, headResult, baseResult, runSeconds, "comment")
+	trackDiff(ctx, tracker, runParams, headResult, baseResult)
 
 	// A quota failure leaves projects with no cost, so a blocking guardrail or
 	// policy was judged on missing data and cannot be treated as passing.

@@ -168,8 +168,8 @@ func scan(cfg *config.Config, args *scanArgs) error {
 		}
 	}
 
-	eventsClient := cfg.Events.Client(httpClient)
-	trackRun(ctx, eventsClient, result, nil, time.Since(startTime).Seconds(), "upload")
+	tracker := cfg.Events.Tracker(httpClient)
+	trackRun(ctx, tracker, result, nil, time.Since(startTime).Seconds(), "upload")
 
 	// Uploaded first so the dashboard records the attempt, then failed: there is
 	// no comment on this path, so a red step is the only signal.
